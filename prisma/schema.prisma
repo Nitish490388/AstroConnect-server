@@ -1,0 +1,142 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          Int             @id @default(autoincrement())
+  name        String?
+  email       String           @unique
+  password    String?
+  dob         DateTime?
+  gender      String?
+  birthPlace  String?
+  birthTime   String?
+  role        Role             @default(USER)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  // 🔹 Relationships
+  astrologer   Astrologer?      @relation("UserToAstrologer")
+  appointments Appointment[]    @relation("UserAppointments")
+  messages     ChatMessage[]    @relation("UserMessages")
+  chatRooms    ChatRoom[]       @relation("UserChatRooms")
+}
+
+model Astrologer {
+  id           Int              @id @default(autoincrement())
+  userId       Int              @unique
+  user         User             @relation("UserToAstrologer", fields: [userId], references: [id])
+  bio          String?
+  expertise    String?
+  experience   Int?
+  price        Float?
+  isApproved   Boolean          @default(false)
+  createdAt    DateTime         @default(now())
+
+  // 🔹 Relationships
+  availability Availability[]   @relation("AstrologerAvailabilities")
+  appointments Appointment[]    @relation("AstrologerAppointments")
+  chatRooms    ChatRoom[]       @relation("AstrologerChatRooms")
+}
+
+model Availability {
+  id           Int        @id @default(autoincrement())
+  astrologerId Int
+  astrologer   Astrologer @relation("AstrologerAvailabilities", fields: [astrologerId], references: [id])
+  date         DateTime
+  startTime    String    
+  endTime      String
+  isBlocked    Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+}
+
+model Appointment {
+  id           Int               @id @default(autoincrement())
+  userId       Int
+  astrologerId Int
+  date         DateTime
+  startTime    String
+  endTime      String
+  status       AppointmentStatus @default(PENDING)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  // 🔹 Relationships
+  user         User              @relation("UserAppointments", fields: [userId], references: [id])
+  astrologer   Astrologer        @relation("AstrologerAppointments", fields: [astrologerId], references: [id])
+  payment      Payment?          @relation("AppointmentPayment")
+}
+
+model Payment {
+  id            Int           @id @default(autoincrement())
+  appointmentId Int           @unique
+  appointment   Appointment   @relation("AppointmentPayment", fields: [appointmentId], references: [id])
+  paymentId     String?       @unique
+  orderId       String?       @unique
+  amount        Float
+  currency      String        @default("INR")
+  status        PaymentStatus @default(PENDING)
+  createdAt     DateTime      @default(now())
+}
+
+// ==========================
+// 🔮 CHAT SYSTEM MODELS
+// ==========================
+
+model ChatRoom {
+  id             Int            @id @default(autoincrement())
+  userId         Int
+  astrologerId   Int
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  // 🔹 Relations
+  user           User           @relation("UserChatRooms", fields: [userId], references: [id])
+  astrologer     Astrologer     @relation("AstrologerChatRooms", fields: [astrologerId], references: [id])
+  messages       ChatMessage[]
+
+  @@unique([userId, astrologerId]) // one chat per pair
+}
+
+model ChatMessage {
+  id          Int        @id @default(autoincrement())
+  roomId      Int
+  senderId    Int
+  senderRole  Role
+  content     String
+  createdAt   DateTime   @default(now())
+
+  // 🔹 Relations
+  room        ChatRoom   @relation(fields: [roomId], references: [id])
+  sender      User       @relation("UserMessages", fields: [senderId], references: [id]) // 👈 added back-relation
+}
+// ==========================
+// 🔸 ENUMS
+// ==========================
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+enum AppointmentStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  COMPLETED
+  RESCHEDULED
+}
+
+enum Role {
+  USER
+  ASTROLOGER
+  ADMIN
+}
