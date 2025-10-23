@@ -1,11 +1,9 @@
 // controllers/appointmentController.ts
 
 import { Request, Response } from "express";
-import { PrismaClient } from "../../generated/prisma"; 
+import { PrismaClient } from "../../generated/prisma";
 
 const prisma = new PrismaClient();
-
-
 
 export const bookAppointment = async (req: Request, res: Response) => {
   try {
@@ -13,48 +11,61 @@ export const bookAppointment = async (req: Request, res: Response) => {
     const userId = req.user.id;
 
     if (req.user.role !== "USER") {
-      return res.status(403).json({ error: "Only users can book appointments." });
+      return res
+        .status(403)
+        .json({ error: "Only users can book appointments." });
     }
 
-    const appointment = await prisma.appointment.create({
-      data: { 
-        userId: Number(userId), 
-        astrologerId: Number(astrologerId), 
-        date: new Date(date), 
-        startTime, 
-        endTime 
-      },
+    const dayStart = new Date(date);
+    dayStart.setHours(0, 0, 0, 0);
+
+    const dayEnd = new Date(date);
+    dayEnd.setHours(23, 59, 59, 999);
+
+    const result = await prisma.$transaction(async (tx) => {
+      // 1️⃣ Create appointment
+      const appointment = await tx.appointment.create({
+        data: {
+          userId: Number(userId),
+          astrologerId: Number(astrologerId),
+          date: new Date(date),
+          startTime,
+          endTime,
+        },
+      });
+
+      // 2️⃣ Update astrologer availability
+      const blockAvailability = await tx.availability.updateMany({
+        data: {
+          isBlocked: true,
+        },
+        where: {
+          astrologerId: Number(astrologerId),
+          date: {
+          gte: dayStart,
+          lte: dayEnd, 
+        },
+          startTime,
+          endTime,
+          isBlocked: false,
+        },
+      });
+
+      return { appointment, blockAvailability };
     });
 
-    const blockAvaiability = await prisma.availability.updateMany({
-      data: {
-        isBlocked: false
-      },
-      where: {
-        date: new Date(date),
-        startTime,
-        endTime,
-        isBlocked: false
-      }
-    })
-
-    res.status(201).json(appointment);
+    res.status(200).json(result.appointment);
   } catch (error) {
-    console.error(error);
+    console.error("Error booking appointment:", error);
     res.status(500).json({ error: "Error booking appointment." });
   }
 };
 
-
 export const listAppointments = async (req: Request, res: Response) => {
   try {
-    
     const { role, id } = req.user;
-    
-    const where =
-      role === "ASTROLOGER"
-        ? { astrologerId: id }
-        : { userId: id };
+
+    const where = role === "ASTROLOGER" ? { astrologerId: id } : { userId: id };
 
     const appointments = await prisma.appointment.findMany({
       where,
@@ -67,7 +78,6 @@ export const listAppointments = async (req: Request, res: Response) => {
     res.status(500).json({ error: "Error listing appointments." });
   }
 };
-
 
 export const getAppointmentDetails = async (req: Request, res: Response) => {
   try {
@@ -83,8 +93,13 @@ export const getAppointmentDetails = async (req: Request, res: Response) => {
       return res.status(404).json({ error: "Appointment not found." });
     }
 
-    if (appointment.userId !== currentUserId && appointment.astrologerId !== currentUserId) {
-        return res.status(403).json({ error: "Unauthorized access to appointment details." });
+    if (
+      appointment.userId !== currentUserId &&
+      appointment.astrologerId !== currentUserId
+    ) {
+      return res
+        .status(403)
+        .json({ error: "Unauthorized access to appointment details." });
     }
 
     res.json(appointment);
@@ -94,7 +109,6 @@ export const getAppointmentDetails = async (req: Request, res: Response) => {
   }
 };
 
-
 export const rescheduleAppointment = async (req: Request, res: Response) => {
   try {
     const appointmentId = Number(req.params.id);
@@ -102,16 +116,23 @@ export const rescheduleAppointment = async (req: Request, res: Response) => {
 
     const { id: currentUserId } = req.user;
 
-    const existingAppointment = await prisma.appointment.findUnique({ where: { id: appointmentId } });
+    const existingAppointment = await prisma.appointment.findUnique({
+      where: { id: appointmentId },
+    });
 
     if (!existingAppointment) {
       return res.status(404).json({ error: "Appointment not found." });
     }
 
-    if (existingAppointment.userId !== currentUserId && existingAppointment.astrologerId !== currentUserId) {
-        return res.status(403).json({ error: "You are not authorized to reschedule this appointment." });
+    if (
+      existingAppointment.userId !== currentUserId &&
+      existingAppointment.astrologerId !== currentUserId
+    ) {
+      return res.status(403).json({
+        error: "You are not authorized to reschedule this appointment.",
+      });
     }
-    
+
     const appointment = await prisma.appointment.update({
       where: { id: appointmentId },
       data: {
@@ -135,29 +156,34 @@ export const cancelAppointment = async (req: Request, res: Response) => {
 
     const { id: currentUserId } = req.user;
 
-    const existingAppointment = await prisma.appointment.findUnique({ where: { id: appointmentId } });
+    const existingAppointment = await prisma.appointment.findUnique({
+      where: { id: appointmentId },
+    });
 
     if (!existingAppointment) {
       return res.status(404).json({ error: "Appointment not found." });
     }
 
-
-    if (existingAppointment.userId !== currentUserId && existingAppointment.astrologerId !== currentUserId) {
-        return res.status(403).json({ error: "You are not authorized to cancel this appointment." });
+    if (
+      existingAppointment.userId !== currentUserId &&
+      existingAppointment.astrologerId !== currentUserId
+    ) {
+      return res
+        .status(403)
+        .json({ error: "You are not authorized to cancel this appointment." });
     }
-    
+
     const appointment = await prisma.appointment.update({
       where: { id: appointmentId },
       data: { status: "CANCELLED" },
     });
-    
+
     res.json(appointment);
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Error cancelling appointment." });
   }
 };
-
 
 export const updateAppointmentStatus = async (req: Request, res: Response) => {
   try {
@@ -167,24 +193,30 @@ export const updateAppointmentStatus = async (req: Request, res: Response) => {
     const { id: currentUserId, role } = req.user;
 
     if (role !== "ASTROLOGER") {
-      return res.status(403).json({ error: "Only astrologers can update the appointment status." });
+      return res
+        .status(403)
+        .json({ error: "Only astrologers can update the appointment status." });
     }
 
-    const existingAppointment = await prisma.appointment.findUnique({ where: { id: appointmentId } });
+    const existingAppointment = await prisma.appointment.findUnique({
+      where: { id: appointmentId },
+    });
 
     if (!existingAppointment) {
       return res.status(404).json({ error: "Appointment not found." });
     }
 
     if (existingAppointment.astrologerId !== currentUserId) {
-        return res.status(403).json({ error: "You are not the assigned astrologer for this appointment." });
+      return res.status(403).json({
+        error: "You are not the assigned astrologer for this appointment.",
+      });
     }
-    
+
     const appointment = await prisma.appointment.update({
       where: { id: appointmentId },
       data: { status },
     });
-    
+
     res.json(appointment);
   } catch (error) {
     console.error(error);

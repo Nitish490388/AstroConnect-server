@@ -41,5 +41,69 @@ const createRoom = async (req: Request, res: Response) => {
   }
 };
 
+const getUserChatRooms = async (req: Request, res: Response) => {
+  try {
+    const { userId } = req.params;
 
-export { createRoom };
+    const rooms = await prisma.chatRoom.findMany({
+      where: { userId: Number(userId) },
+      select: {
+        id: true, // chat room id
+        astrologer: {
+          select: {
+            user: {
+              select: {
+                name: true, // astrologer name
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // Transform to include chatId and astrologer name
+    const result = rooms.map((room) => ({
+      id: room.id,
+      name: room.astrologer.user.name,
+    }));
+
+    res.status(200).json(result);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Internal error" });
+  }
+};
+
+const getAstrologerChatRooms = async (req: Request, res: Response) => {
+  try {
+    const { astrologerId } = req.params;
+    console.log(astrologerId);
+    
+
+    const rooms = await prisma.chatRoom.findMany({
+      where: { astrologerId: Number(astrologerId) },
+      select: {
+        id: true, // chat room id
+        user: {
+          select: {
+            name: true, // user name
+          },
+        },
+      },
+    });
+
+    // Transform to include chatId and user name
+    const result = rooms.map((room) => ({
+      id: room.id,
+      name: room.user.name,
+    }));
+
+
+    res.status(200).json(result);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: "Internal error" });
+  }
+};
+
+export { createRoom, getUserChatRooms, getAstrologerChatRooms };

@@ -61,8 +61,6 @@ const getAstrologerById = async (req: Request, res: Response) => {
         user: true
       }
     })
-    console.log(astrologer);
-    
     res.status(200).json(astrologer);
     return;
   } catch (err) {

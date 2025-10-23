@@ -5,36 +5,54 @@ import crypto from "crypto";
 
 const prisma = new PrismaClient({});
 
-/**
- * Creates a new Razorpay order and records it in the database.
- * @route POST /api/payments/create
- */
 export const createOrder = async (req: Request, res: Response) => {
   try {
-    const { appointmentId, amount } = req.body;
+    const { astrologerId,userId, date, startTime, endTime, amount } = req.body;
 
+    if (
+      !astrologerId ||
+      !userId ||
+      !date ||
+      !startTime ||
+      !endTime ||
+      !amount
+    ) {
+      return res.status(400).json({ message: "Missing required fields" });
+    }
+
+    // 🧾 Step 2: Create Razorpay Order
     const options = {
-      amount: amount * 100, // Razorpay amount in paisa
+      amount: amount * 100, // Razorpay takes amount in paisa
       currency: "INR",
-      receipt: `receipt_order_${appointmentId}`,
+      receipt: `receipt_${Date.now()}`,
     };
 
     const order = await razorpay.orders.create(options);
 
-    await prisma.payment.create({
+    // 💾 Step 3: Create Payment record (no appointment yet)
+    const payment = await prisma.payment.create({
       data: {
-        appointmentId,
         orderId: order.id,
         amount,
+        currency: "INR",
         status: "PENDING",
+        metaData: {
+          astrologerId,
+          userId,
+          date,
+          startTime,
+          endTime,
+        },
       },
     });
 
-    res.json({
+    res.status(201).json({
+      success: true,
       orderId: order.id,
-      currency: order.currency,
       amount: order.amount,
+      currency: order.currency,
       key: process.env.RAZORPAY_KEY_ID,
+      paymentId: payment.id,
     });
   } catch (error) {
     console.error("Error creating Razorpay order:", error);
@@ -42,49 +60,104 @@ export const createOrder = async (req: Request, res: Response) => {
   }
 };
 
-/**
- * Verifies the Razorpay payment signature and updates payment/appointment status.
- * @route POST /api/payments/verify
- */
+
 export const verifyPayment = async (req: Request, res: Response) => {
   try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, appointmentData } = req.body;
+    const { astrologerId, userId, date, startTime, endTime, amount } = appointmentData;
 
-    const body = razorpay_order_id + "|" + razorpay_payment_id;
-    const expectedSignature = crypto
+    // 1️⃣ Verify signature
+    const generated_signature = crypto
       .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
-      .update(body)
+      .update(razorpay_order_id + "|" + razorpay_payment_id)
       .digest("hex");
 
-    const isValid = expectedSignature === razorpay_signature;
+    if (generated_signature !== razorpay_signature) {
+      return res.status(400).json({ message: "Invalid signature" });
+    }
 
-    if (!isValid) return res.status(400).json({ message: "Invalid signature" });
+    // 2️⃣ Transaction: Check slot + create appointment + block availability
+    const dayStart = new Date(date);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(date);
+    dayEnd.setHours(23, 59, 59, 999);
 
-    const payment = await prisma.payment.update({
-      where: { orderId: razorpay_order_id },
-      data: {
-        paymentId: razorpay_payment_id,
-        status: "SUCCESS",
-      },
-    });
+    try {
+      const appointment = await prisma.$transaction(async (tx) => {
+        // Check availability
 
-    // ✅ Mark appointment as confirmed
-    await prisma.appointment.update({
-      where: { id: payment.appointmentId },
-      data: { status: "ACCEPTED" },
-    });
+        const availableSlot = await tx.availability.findFirst({
+          where: {
+            astrologerId: Number(astrologerId),
+            date: { gte: dayStart, lte: dayEnd },
+            startTime,
+            endTime,
+            isBlocked: false,
+          },
+        });
+        
+        if (!availableSlot) {
+          throw new Error("Slot already booked");
+        }
 
-    res.json({ message: "Payment verified successfully" });
+        // Create appointment
+        const newAppointment = await tx.appointment.create({
+          data: {
+            userId: Number(userId),
+            astrologerId: Number(astrologerId),
+            date: new Date(date),
+            startTime,
+            endTime,
+            status: "ACCEPTED",
+          },
+        });        
+
+        // Block slot
+        await tx.availability.updateMany({
+          where: {
+            astrologerId: Number(astrologerId),
+            date: { gte: dayStart, lte: dayEnd },
+            startTime,
+            endTime,
+            isBlocked: false,
+          },
+          data: { isBlocked: true },
+        });
+
+        return newAppointment;
+      });
+
+      // 3️⃣ Update Payment as SUCCESS
+      await prisma.payment.update({
+        where: { orderId: razorpay_order_id },
+        data: {
+          paymentId: razorpay_payment_id,
+          status: "SUCCESS",
+        },
+      });
+
+      res.status(200).json({ message: "Payment verified and appointment booked", appointment });
+    } catch (err: any) {
+      // Slot already booked
+      if (err.message === "Slot already booked") {
+        // Mark payment as FAILED
+        await prisma.payment.update({
+          where: { orderId: razorpay_order_id },
+          data: { status: "FAILED" },
+        });
+
+        return res.status(409).json({ message: "Slot already booked. Payment will be refunded." });
+      }
+
+      throw err;
+    }
   } catch (error) {
-    console.error("Error verifying payment:", error);
-    res.status(500).json({ message: "Failed to verify payment" });
+    console.error("Error in verifyPayment:", error);
+    res.status(500).json({ message: "Something went wrong during payment verification." });
   }
 };
 
-/**
- * Retrieves all payment records (Admin only).
- * @route GET /api/payments/
- */
+
 export const getAllPayments = async (req: Request, res: Response) => {
   try {
     // Assuming req.user is populated by authMiddleware and has a 'role'

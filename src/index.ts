@@ -8,6 +8,7 @@ import userRouter from "./routes/user";
 import astrologerRouter from "./routes/astrologer";
 import availabilityRouter from "./routes/availability";
 import chatRouter from "./routes/chat"
+import paymentRouter from "./routes/paymentRouter"
 import { PrismaClient } from "../generated/prisma";
 import adminRouter from "./routes/adminRouter";
 import appointmentRouter from "./routes/appointment"
@@ -47,6 +48,8 @@ app.use("/api/v1/user", userRouter);
 app.use("/api/v1/astrologer", astrologerRouter);
 app.use("/api/v1/availability", availabilityRouter);
 app.use("/api/v1/appointment", appointmentRouter);
+
+app.use("/api/v1/payment", paymentRouter);
 
 app.use("/api/v1/chat", chatRouter);
 app.use("/api/v1/admin", adminRouter);
