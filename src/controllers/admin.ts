@@ -1,8 +1,8 @@
 import { Request, Response } from "express";
-import { PrismaClient } from "../../generated/prisma";
+import { PrismaClient } from "../generated/prisma";
 
+const prisma = new PrismaClient();
 
-const prisma = new PrismaClient({});
 // Get all users
 export const getAllUsers = async (_: Request, res: Response) => {
   try {

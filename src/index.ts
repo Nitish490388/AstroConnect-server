@@ -9,11 +9,11 @@ import astrologerRouter from "./routes/astrologer";
 import availabilityRouter from "./routes/availability";
 import chatRouter from "./routes/chat"
 import paymentRouter from "./routes/paymentRouter"
-import { PrismaClient } from "../generated/prisma";
 import adminRouter from "./routes/adminRouter";
 import appointmentRouter from "./routes/appointment"
 import WebSocket, { WebSocketServer } from "ws";
 import { setupChatSocket } from "./ws/chatSocket";
+// import {prisma} from "./lib/prisma";
 
 dotenv.config({
   path: "./.env",
@@ -37,9 +37,6 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan("common"));
 
-
-const prisma = new PrismaClient({});
-
 // Webhook route → use raw body
 app.use("/api/payments/webhook", bodyParser.raw({ type: "application/json" }));
 
@@ -58,9 +55,6 @@ app.use("/api/v1/admin", adminRouter);
 app.get("/", (req: Request, res: Response) => {
   res.send("Hello World");
 });
-
-
-
 
 
 

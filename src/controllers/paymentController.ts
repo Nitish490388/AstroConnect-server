@@ -1,9 +1,10 @@
 import { Request, Response } from "express";
-import { PrismaClient } from "../../generated/prisma";
 import { razorpay } from "../config/razorpay";
 import crypto from "crypto";
+import { PrismaClient } from "../generated/prisma";
 
-const prisma = new PrismaClient({});
+const prisma = new PrismaClient();
+
 
 export const createOrder = async (req: Request, res: Response) => {
   try {

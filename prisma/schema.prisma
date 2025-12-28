@@ -1,6 +1,6 @@
 generator client {
   provider = "prisma-client-js"
-  output   = "../generated/prisma"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
@@ -9,51 +9,85 @@ datasource db {
 }
 
 model User {
-  id          Int             @id @default(autoincrement())
-  name        String?
-  email       String           @unique
-  password    String?
-  dob         DateTime?
-  gender      String?
-  birthPlace  String?
-  birthTime   String?
-  role        Role             @default(USER)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id         Int       @id @default(autoincrement())
+  name       String?
+  email      String    @unique
+  password   String?
+  dob        DateTime?
+  gender     String?
+  birthPlace String?
+  birthTime  String?
+  role       Role      @default(USER)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
-  // 🔹 Relationships
-  astrologer   Astrologer?      @relation("UserToAstrologer")
-  appointments Appointment[]    @relation("UserAppointments")
-  messages     ChatMessage[]    @relation("UserMessages")
-  chatRooms    ChatRoom[]       @relation("UserChatRooms")
+  // 🔹 Relations
+  astrologer Astrologer? @relation("UserToAstrologer")
+  wallet     Wallet?
+
+  appointments Appointment[]
+  messages     ChatMessage[]
+  chatRooms    ChatRoom[]
+  chatSessions ChatSession[]
 }
 
 model Astrologer {
-  id           Int              @id @default(autoincrement())
-  userId       Int              @unique
-  user         User             @relation("UserToAstrologer", fields: [userId], references: [id])
-  bio          String?
-  expertise    String?
-  experience   Int?
-  price        Float?
-  isApproved   Boolean          @default(false)
-  createdAt    DateTime         @default(now())
+  id         Int      @id @default(autoincrement())
+  userId     Int      @unique
+  bio        String?
+  expertise  String?
+  experience Int?
+  price      Float?
+  isApproved Boolean  @default(false)
+  createdAt  DateTime @default(now())
 
-  // 🔹 Relationships
-  availability Availability[]   @relation("AstrologerAvailabilities")
-  appointments Appointment[]    @relation("AstrologerAppointments")
-  chatRooms    ChatRoom[]       @relation("AstrologerChatRooms")
+  // 🔹 Relations
+  user         User           @relation("UserToAstrologer", fields: [userId], references: [id])
+  availability Availability[]
+  appointments Appointment[]
+  chatRooms    ChatRoom[]
+  chatSessions ChatSession[]
+}
+
+model Wallet {
+  id      Int     @id @default(autoincrement())
+  userId  Int     @unique
+  balance Decimal @default(0.00) @db.Decimal(10, 2)
+
+  // 🔹 Relations
+  user         User                @relation(fields: [userId], references: [id])
+  transactions WalletTransaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model WalletTransaction {
+  id       Int @id @default(autoincrement())
+  walletId Int
+
+  amount      Decimal           @db.Decimal(10, 2)
+  type        TransactionType
+  status      TransactionStatus
+  referenceId String?
+
+  // 🔹 Relations
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Availability {
-  id           Int        @id @default(autoincrement())
+  id           Int      @id @default(autoincrement())
   astrologerId Int
-  astrologer   Astrologer @relation("AstrologerAvailabilities", fields: [astrologerId], references: [id])
   date         DateTime
-  startTime    String    
+  startTime    String
   endTime      String
-  isBlocked    Boolean    @default(false)
-  createdAt    DateTime   @default(now())
+  isBlocked    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  astrologer Astrologer @relation(fields: [astrologerId], references: [id])
 }
 
 model Appointment {
@@ -67,16 +101,15 @@ model Appointment {
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
-  // 🔹 Relationships
-  user         User              @relation("UserAppointments", fields: [userId], references: [id])
-  astrologer   Astrologer        @relation("AstrologerAppointments", fields: [astrologerId], references: [id])
-  payment      Payment?          @relation("AppointmentPayment")
+  // 🔹 Relations
+  user       User       @relation(fields: [userId], references: [id])
+  astrologer Astrologer @relation(fields: [astrologerId], references: [id])
+  payment    Payment?
 }
 
 model Payment {
   id            Int           @id @default(autoincrement())
-  appointmentId Int?           @unique
-  appointment   Appointment?   @relation("AppointmentPayment", fields: [appointmentId], references: [id])
+  appointmentId Int?          @unique
   paymentId     String?       @unique
   orderId       String?       @unique
   amount        Float
@@ -84,39 +117,89 @@ model Payment {
   status        PaymentStatus @default(PENDING)
   metaData      Json?
   createdAt     DateTime      @default(now())
+
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+}
+
+model ChatRoom {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  astrologerId Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // 🔹 Relations
+  user       User          @relation(fields: [userId], references: [id])
+  astrologer Astrologer    @relation(fields: [astrologerId], references: [id])
+  messages   ChatMessage[]
+  chatSessions  ChatSession[]
+
+  @@unique([userId, astrologerId])
+}
+
+model ChatSession {
+  id            Int      @id @default(autoincrement())
+  roomId        Int
+  userId        Int
+  astrologerId  Int
+
+  // 💰 Pricing snapshot (VERY IMPORTANT)
+  ratePerMinute Decimal  @db.Decimal(10, 2)
+
+  // ⏱️ Timing
+  startedAt     DateTime @default(now())
+  endedAt       DateTime?
+  durationSec   Int?
+  totalAmount   Decimal? @db.Decimal(10, 2)
+
+  // 🔄 Status
+  status        ChatSessionStatus @default(ACTIVE)
+
+  // 🔹 Relations
+  room          ChatRoom   @relation(fields: [roomId], references: [id])
+  user          User       @relation(fields: [userId], references: [id])
+  astrologer    Astrologer @relation(fields: [astrologerId], references: [id])
+
+  @@index([userId])
+  @@index([astrologerId])
+  @@index([status])
 }
 
 
-model ChatRoom {
-  id             Int            @id @default(autoincrement())
-  userId         Int
-  astrologerId   Int
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-
-  // 🔹 Relations
-  user           User           @relation("UserChatRooms", fields: [userId], references: [id])
-  astrologer     Astrologer     @relation("AstrologerChatRooms", fields: [astrologerId], references: [id])
-  messages       ChatMessage[]
-
-  @@unique([userId, astrologerId]) // one chat per pair
+enum ChatSessionStatus {
+  ACTIVE        // Chat is running
+  COMPLETED     // Ended normally
+  AUTO_ENDED    // Ended due to low balance
+  CANCELLED     // User left immediately
 }
 
 model ChatMessage {
-  id          Int        @id @default(autoincrement())
-  roomId      Int
-  senderId    Int
-  senderRole  Role
-  content     String
-  createdAt   DateTime   @default(now())
+  id         Int      @id @default(autoincrement())
+  roomId     Int
+  senderId   Int
+  senderRole Role
+  content    String
+  createdAt  DateTime @default(now())
 
   // 🔹 Relations
-  room        ChatRoom   @relation(fields: [roomId], references: [id])
-  sender      User       @relation("UserMessages", fields: [senderId], references: [id]) // 👈 added back-relation
+  room   ChatRoom @relation(fields: [roomId], references: [id])
+  sender User     @relation(fields: [senderId], references: [id])
 }
-// ==========================
-// 🔸 ENUMS
-// ==========================
+
+enum TransactionType {
+  DEPOSIT
+  CHAT_FEE
+  REFUND
+  WITHDRAWAL
+  BONUS
+}
+
+enum TransactionStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REVERSED
+}
 
 enum PaymentStatus {
   PENDING

@@ -1,6 +1,7 @@
 import { WebSocket } from "ws";
-import { PrismaClient } from "../../generated/prisma";
 import { wss } from "../index"; // ✅ Import the existing WebSocket server
+
+import { PrismaClient } from "../generated/prisma";
 
 const prisma = new PrismaClient();
 

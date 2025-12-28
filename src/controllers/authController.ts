@@ -1,11 +1,12 @@
 import { Request, Response } from "express";
-import { PrismaClient } from "../../generated/prisma";
 import { success, error } from "../utils/responseWrapper";
 import { loginSchema, registerSchema } from "../validation/authSchemas";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { PrismaClient } from "../generated/prisma";
 
-const prisma = new PrismaClient({});
+const prisma = new PrismaClient();
+
 
 const resisterController = async (req: Request, res: Response) => {
   try {
@@ -17,13 +18,12 @@ const resisterController = async (req: Request, res: Response) => {
 
     const { email, password, role } = decoded.data;
 
-    console.log("Searching for email:", email); //
     const existingUser = await prisma.user.findUnique({
       where: {
         email: email,
       },
     });
-
+    
     if (existingUser) {
       res.send(error(409, "email already exists!!"));
       return;
@@ -47,6 +47,17 @@ const resisterController = async (req: Request, res: Response) => {
         expiresIn: "3d",
       }
     );
+
+    // Wallet creation Logic
+    const wallet = await prisma.wallet.create({
+      data: {
+        userId: user.id,
+      }
+    });
+
+    console.log(wallet);
+    console.log("Remove ");
+    
 
     res.send(success(201, { token }));
     return;

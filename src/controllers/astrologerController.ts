@@ -1,10 +1,11 @@
 import { Request, Response } from "express";
-import { PrismaClient } from "../../generated/prisma";
 
-const prisma = new PrismaClient({});
+import { PrismaClient } from "../generated/prisma";
+
+const prisma = new PrismaClient();
 
 const createAstrologerProfileController = async (
-  req: Request, 
+  req: Request,
   res: Response
 ) => {
   try {
@@ -51,16 +52,16 @@ const approveAstrologer = async (req: Request, res: Response) => {
 
 const getAstrologerById = async (req: Request, res: Response) => {
   try {
-    const id:number = Number(req.params.id);
+    const id: number = Number(req.params.id);
 
     const astrologer = await prisma.astrologer.findUnique({
       where: {
-        id
-      }, 
+        id,
+      },
       include: {
-        user: true
-      }
-    })
+        user: true,
+      },
+    });
     res.status(200).json(astrologer);
     return;
   } catch (err) {
@@ -74,5 +75,5 @@ export {
   createAstrologerProfileController,
   getAllApprovedAstrologer,
   approveAstrologer,
-  getAstrologerById
+  getAstrologerById,
 };

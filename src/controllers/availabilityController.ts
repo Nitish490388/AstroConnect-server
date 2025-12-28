@@ -1,8 +1,9 @@
-import { Request, Response } from "express";
-import { PrismaClient } from "../../generated/prisma";
+import { Request, Response } from "express"
 import { authMiddleware } from "../middlewares/auth";
 import { parse, addHours, format } from "date-fns";
-const prisma = new PrismaClient({});
+import { PrismaClient } from "../generated/prisma";
+
+const prisma = new PrismaClient();
 
 const addWorkingHour = async (req: Request, res: Response) => {
   try {

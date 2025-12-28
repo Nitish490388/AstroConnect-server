@@ -1,7 +1,8 @@
 import { Router, Request, Response } from "express";
-import { PrismaClient } from "../../generated/prisma";
 
-const prisma = new PrismaClient({});
+import { PrismaClient } from "../generated/prisma";
+
+const prisma = new PrismaClient();
 
 const getUserProfileController = async (req: Request, res: Response) => {
   try {

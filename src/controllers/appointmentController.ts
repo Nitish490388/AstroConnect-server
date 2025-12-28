@@ -1,9 +1,10 @@
-// controllers/appointmentController.ts
+
 
 import { Request, Response } from "express";
-import { PrismaClient } from "../../generated/prisma";
+import { PrismaClient } from "../generated/prisma";
 
 const prisma = new PrismaClient();
+
 
 export const bookAppointment = async (req: Request, res: Response) => {
   try {
@@ -64,12 +65,39 @@ export const bookAppointment = async (req: Request, res: Response) => {
 export const listAppointments = async (req: Request, res: Response) => {
   try {
     const { role, id } = req.user;
+    console.log(role);
+    
 
     const where = role === "ASTROLOGER" ? { astrologerId: id } : { userId: id };
 
     const appointments = await prisma.appointment.findMany({
       where,
       include: { astrologer: { include: { user: true } }, user: true },
+    });
+
+    res.json(appointments);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Error listing appointments." });
+  }
+};
+
+export const listAstroAppointments = async (req: Request, res: Response) => {
+  try {
+    const {astroId} = req.params;
+    
+    const appointments = await prisma.appointment.findMany({
+      where: {
+        astrologerId: Number(astroId)
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true
+          }
+        }
+      }
     });
 
     res.json(appointments);

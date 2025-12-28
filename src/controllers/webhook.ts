@@ -1,8 +1,8 @@
 import { Request, Response } from "express";
 import crypto from "crypto";
-import { PrismaClient } from "../../generated/prisma";
+import { PrismaClient } from "../generated/prisma";
 
-const prisma = new PrismaClient({});
+const prisma = new PrismaClient();
 
 export const handleRazorpayWebhook = async (req: Request, res: Response) => {
   try {
@@ -58,7 +58,7 @@ export const handleRazorpayWebhook = async (req: Request, res: Response) => {
         });
 
         await prisma.appointment.update({
-          where: { id: payment.appointmentId },
+          where: { id: payment.appointmentId as number },
           data: { status: "ACCEPTED" },
         });
 
