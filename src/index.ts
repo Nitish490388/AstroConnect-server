@@ -11,7 +11,7 @@ import chatRouter from "./routes/chat"
 import paymentRouter from "./routes/paymentRouter"
 import adminRouter from "./routes/adminRouter";
 import appointmentRouter from "./routes/appointment"
-import WebSocket, { WebSocketServer } from "ws";
+import { WebSocketServer } from "ws";
 import { setupChatSocket } from "./ws/chatSocket";
 // import {prisma} from "./lib/prisma";
 
@@ -64,21 +64,5 @@ const httpServer = app.listen(PORT, () => {
 
 const wss = new WebSocketServer({ server: httpServer });
 export { wss };
-
-// wss.on("connection", (ws: WebSocket) => {
-//   console.log("🔌 Client connected");
-
-//   // ws.send("👋 Hello from the WebSocket server");
-
-//   ws.on("message", (message) => {
-//     console.log("📩 Received:", message.toString());
-
-//     ws.send(`Echo: ${message}`);
-//   });
-
-//   ws.on("close", () => {
-//     console.log("❌ Client disconnected");
-//   });
-// });
 
 setupChatSocket(); 

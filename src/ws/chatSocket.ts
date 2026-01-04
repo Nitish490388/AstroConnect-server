@@ -2,6 +2,7 @@ import { WebSocket } from "ws";
 import { wss } from "../index"; // ✅ Import the existing WebSocket server
 
 import { PrismaClient } from "../generated/prisma";
+import { Decimal } from "../generated/prisma/runtime/library";
 
 const prisma = new PrismaClient();
 
@@ -11,10 +12,14 @@ interface Client {
   userId: number;
   role: "USER" | "ASTROLOGER";
   roomId: number;
+  sessionId?: number;
 }
 
 // Map of roomId → connected clients
 const clients = new Map<number, Client[]>();
+
+export const activeSessions = new Map<number, NodeJS.Timeout>();
+export const sessionClients = new Map<number, Client[]>();
 
 /**
  * Initialize WebSocket event listeners for chat functionality
@@ -38,34 +43,132 @@ export const setupChatSocket = () => {
         switch (
           type // 🧍 User joins a chat room
         ) {
-          case "JOIN": {
+          case "START_SESSION": {
             const { userId, role, roomId } = payload;
             console.log(`👤 User ${userId} joined room ${roomId} (${role})`);
 
-            if (!clients.has(roomId)) clients.set(roomId, []);
-            const roomClients = clients.get(roomId)!; // Avoid duplicate connections
-
-            const alreadyJoined = roomClients.find((c) => c.socket === socket);
-            if (!alreadyJoined) {
-              roomClients.push({ socket, userId, role, roomId });
-            } // Fetch previous chat messages
-
-            const oldMessages = await prisma.chatMessage.findMany({
-              where: { roomId },
-              orderBy: { createdAt: "asc" },
+            // 1️⃣ Fetch astrologer price
+            const chatroom = await prisma.chatRoom.findUnique({
+              where: {
+                id: roomId,
+              },
             });
+
+            if (!roomId) {
+              socket.send(
+                JSON.stringify({
+                  type: "ERROR",
+                  payload: { message: "Chatroom unavailable" },
+                })
+              );
+            }
+
+            const astrologer = await prisma.astrologer.findFirst({
+              where: {
+                id: chatroom?.astrologerId,
+              },
+            });
+
+            if (!astrologer || !astrologer.price) {
+              socket.send(
+                JSON.stringify({
+                  type: "ERROR",
+                  payload: { message: "Astrologer unavailable" },
+                })
+              );
+              return;
+            }
+
+            // 2️⃣ Check wallet balance
+
+            const wallet = await prisma.wallet.findFirst({
+              where: {
+                userId,
+              },
+            });
+
+            let walletBalance: Decimal;
+            if (!wallet) {
+              walletBalance = Decimal(0);
+            } else {
+              walletBalance = wallet.balance;
+            }
+
+            let ratePerMinute = Decimal(0);
+            if (astrologer && astrologer.price) {
+              ratePerMinute = Decimal(astrologer.price);
+            }
+
+            if (!wallet || walletBalance < ratePerMinute) {
+              socket.send(
+                JSON.stringify({
+                  type: "INSUFFICIENT_BALANCE",
+                  payload: { message: "Imsufficient Balance" },
+                })
+              );
+            }
+
+            // 3️⃣ Create ChatSession
+            const session = await prisma.chatSession.create({
+              data: {
+                roomId,
+                userId,
+                astrologerId: astrologer.id,
+                ratePerMinute: astrologer.price,
+              },
+            });
+
+            // 4️⃣ Register client
+
+            const client: Client = {
+              socket,
+              userId,
+              role: "USER",
+              roomId,
+              sessionId: session.id,
+            };
+
+            if (sessionClients.has(session.id)) {
+              sessionClients.set(session.id, []);
+            }
+
+            sessionClients.get(session.id)!.push(client);
+
+            // 5️⃣ Start billing timer
+            // startBillingTimer(session.id, userId, astrologer.price);
 
             socket.send(
               JSON.stringify({
-                type: "PREVIOUS_MESSAGES",
-                payload: oldMessages,
+                type: "SESSION_STARTED",
+                payload: session,
               })
             );
+
             break;
+            // if (!clients.has(roomId)) clients.set(roomId, []);
+            // const roomClients = clients.get(roomId)!; // Avoid duplicate connections
+
+            // const alreadyJoined = roomClients.find((c) => c.socket === socket);
+            // if (!alreadyJoined) {
+            //   roomClients.push({ socket, userId, role, roomId });
+            // } // Fetch previous chat messages
+
+            // const oldMessages = await prisma.chatMessage.findMany({
+            //   where: { roomId },
+            //   orderBy: { createdAt: "asc" },
+            // });
+
+            // socket.send(
+            //   JSON.stringify({
+            //     type: "PREVIOUS_MESSAGES",
+            //     payload: oldMessages,
+            //   })
+            // );
+            // break;
           } // 💬 Handle new messages
 
           case "MESSAGE": {
-            const { userId, role, roomId, content } = payload;
+            const { userId, role, roomId, content, sessionId } = payload;
             console.log(`💬 [Room ${roomId}] ${role} ${userId}: ${content}`); // **START: Added Room Validation Logic**
 
             const existingRoom = await prisma.chatRoom.findUnique({
@@ -82,6 +185,21 @@ export const setupChatSocket = () => {
               );
               return;
             } // **END: Added Room Validation Logic** // Save message in DB
+
+            const session = await prisma.chatSession.findUnique({
+              where: { id: sessionId },
+            });
+
+            if (!session || session.status !== "ACTIVE") {
+              socket.send(
+                JSON.stringify({
+                  type: "ERROR",
+                  message: "Chat session inactive",
+                })
+              );
+              return;
+            }
+
             const newMessage = await prisma.chatMessage.create({
               data: {
                 roomId,
@@ -96,7 +214,7 @@ export const setupChatSocket = () => {
               payload: newMessage,
             }; // Broadcast to all clients in the room
 
-            const roomClients = clients.get(roomId) || [];
+            const roomClients = sessionClients.get(roomId) || [];
             roomClients.forEach((client) => {
               if (client.socket.readyState === WebSocket.OPEN) {
                 client.socket.send(JSON.stringify(broadcastPayload));
